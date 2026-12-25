@@ -1,0 +1,32 @@
+[package]
+name = "meshz"
+version.workspace = true
+edition.workspace = true
+license = "GPL-3.0-only"
+
+[dependencies]
+base64 = "0.23"
+clipboard-win = { version = "5.5.0", features = ["std"] }
+qrcodegen = "1.8.0"
+meshtastic = { version = "0.1.9", default-features = false }
+prost = "0.14"
+rfd = "0.18.0"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+serialport = { version = "4", default-features = false }
+tauri = "2.13.1"
+ureq = "3"
+windows = { version = "0.62.2", features = ["Devices_Bluetooth", "Devices_Bluetooth_Advertisement", "Devices_Bluetooth_GenericAttributeProfile", "Devices_Enumeration", "Devices_Radios", "Foundation", "Foundation_Collections", "Storage_Streams", "Win32_Foundation", "Win32_Security_Cryptography", "Win32_System_Com", "Win32_System_Registry", "Win32_UI_Shell", "UI_Notifications", "Data_Xml_Dom"] }
+windows-collections = "0.3.2"
+windows-sys = { version = "0.101.0", features = ["Win32_Globalization", "Win32_System_LibraryLoader", "Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Pipes", "Win32_System_IO", "Win32_Security", "Win32_System_Registry", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }
+
+[build-dependencies]
+tauri-build = "2.8.1"
+
+[dev-dependencies]
+tempfile = "3.27.0"
+
+[features]
+default = ["custom-protocol"]
+custom-protocol = ["tauri/custom-protocol"]
+devtools = ["tauri/devtools"]

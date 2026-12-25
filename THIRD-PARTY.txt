@@ -1,0 +1,7 @@
+MeshZ is free software under the GNU General Public License, version 3 (see LICENSE). Its source code: https://github.com/Nosfer82/MeshZ-releases
+
+It speaks with the card through the message definitions of Meshtastic (Rust crate "meshtastic", GPL-3.0)   https://github.com/meshtastic/rust
+The Rust crates that are built into MeshZ.exe, with their licences: licences\Rust-crates.txt
+The map, only when it is switched on: (c) OpenStreetMap contributors, ODbL   https://www.openstreetmap.org/copyright
+
+Meshtastic is a registered trademark of Meshtastic LLC. SenseCAP is a product of Seeed Studio. MeshZ is not made or endorsed by them.
