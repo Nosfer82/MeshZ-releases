@@ -13,10 +13,12 @@ mod link;
 #[allow(dead_code)] // the same file is in every app
 mod mcp;
 mod net;
+mod newer;
 mod pipe;
 mod settings;
 mod tiles;
 mod toast;
+mod update;
 mod usb;
 mod wire;
 
@@ -49,7 +51,8 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             begin, set_look, settings::save_settings, tiles::tile, tiles::map_forget, link::card, link::talk_all, fleet::connect, fleet::disconnect, fleet::devices, fleet::pick, fleet::ports, fleet::forget_known, net::search_net, link::search, link::say, link::seen,
             link::look_change, link::make_change, link::backups, link::backup_now, link::backup_forget, link::look_back, link::make_back,
-            link::look_channels, link::make_channels, link::share, link::share_copy, link::question, link::asks, link::range, link::places, link::places_forget, link::history
+            link::look_channels, link::make_channels, link::share, link::share_copy, link::question, link::asks, link::range, link::places, link::places_forget, link::history,
+            newer::update_look, newer::update_go, newer::update_stop, newer::update_page
         ])
         .setup(|app| {
             let mut w = WebviewWindowBuilder::new(app.handle(), "main", WebviewUrl::App("index.html".into()));

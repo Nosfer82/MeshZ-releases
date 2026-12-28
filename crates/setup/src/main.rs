@@ -32,7 +32,7 @@ fn main() {
     let done = tempfile::Builder::new().prefix("MeshZ-setup-").tempdir().map_err(Into::into).and_then(|t| {
         unpack(t.path())?;
         let exe = t.path().join("MeshZ.exe");
-        Command::new(&exe).arg("--setup").current_dir(t.path()).status()?;
+        Command::new(&exe).arg("--setup").args(std::env::args().skip(1).filter(|a| a == "--update")).current_dir(t.path()).status()?;
         for _ in 0..20 {
             if fs::remove_file(&exe).is_ok() {
                 break;

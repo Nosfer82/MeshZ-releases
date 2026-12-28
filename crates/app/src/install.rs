@@ -51,7 +51,27 @@ impl Reg {
 }
 
 /// Is this very file running, apart from us?
-fn runs(exe: &Path) -> bool {
+fn runs(exe: &Path) -> bool { any(exe, |_| true) }
+/// The same, but only one with a window. Those that serve agents have none, and may go on with the old file.
+fn works(exe: &Path) -> bool {
+    use windows_sys::Win32::{Foundation::{HWND, LPARAM}, UI::WindowsAndMessaging::{EnumWindows, GetClassNameW, GetWindowThreadProcessId}};
+    unsafe extern "system" fn look(h: HWND, p: LPARAM) -> i32 {
+        unsafe {
+            let (want, mut of, mut name) = (&mut *(p as *mut (u32, bool)), 0, [0u16; 64]);
+            GetWindowThreadProcessId(h, &mut of);
+            let n = GetClassNameW(h, name.as_mut_ptr(), 64).max(0) as usize;
+            // Every program made with Tauri has this one, seen by nobody.
+            want.1 |= of == want.0 && String::from_utf16_lossy(&name[..n]) == "Tao Thread Event Target";
+            !want.1 as i32
+        }
+    }
+    any(exe, |id| {
+        let mut want = (id, false);
+        unsafe { EnumWindows(Some(look), &raw mut want as LPARAM) };
+        want.1
+    })
+}
+fn any(exe: &Path, also: impl Fn(u32) -> bool) -> bool {
     use windows_sys::Win32::{Foundation::{CloseHandle, INVALID_HANDLE_VALUE}, System::{Diagnostics::ToolHelp::*, Threading::{GetCurrentProcessId, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW}}};
     let (Ok(want), Some(name)) = (fs::canonicalize(exe), exe.file_name().map(|n| n.to_string_lossy().into_owned())) else { return false };
     unsafe {
@@ -66,7 +86,7 @@ fn runs(exe: &Path) -> bool {
                 let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, p.th32ProcessID);
                 if !h.is_null() {
                     let (mut b, mut n) = (vec![0u16; 32768], 32768u32);
-                    found = QueryFullProcessImageNameW(h, 0, b.as_mut_ptr(), &mut n) != 0 && fs::canonicalize(String::from_utf16_lossy(&b[..n as usize])).is_ok_and(|f| f == want);
+                    found = QueryFullProcessImageNameW(h, 0, b.as_mut_ptr(), &mut n) != 0 && fs::canonicalize(String::from_utf16_lossy(&b[..n as usize])).is_ok_and(|f| f == want) && also(p.th32ProcessID);
                     CloseHandle(h);
                 }
             }
@@ -77,7 +97,11 @@ fn runs(exe: &Path) -> bool {
     }
 }
 /// Nothing is replaced or removed under a program that runs. The person closes it.
-fn at_rest(dir: &Path) -> Result<(), String> { if runs(&dir.join(EXE)) { Err("still_runs".into()) } else { Ok(()) } }
+fn at_rest(dir: &Path, removes: bool) -> Result<(), String> {
+    let exe = dir.join(EXE);
+    for _ in 0..if auto() { 100 } else { 0 } { if !works(&exe) { break } std::thread::sleep(Duration::from_millis(200)); }
+    if if removes { runs(&exe) } else { works(&exe) } { Err("still_runs".into()) } else { Ok(()) }
+}
 
 /// A folder of its own: new, empty, or already MeshZ's. Never a portable copy, whose settings lie beside it.
 fn suitable(dir: &Path) -> Result<(), &'static str> {
@@ -95,13 +119,26 @@ fn copy_files(from: &Path, to: &Path) -> io::Result<()> {
     for d in FOLDERS { fs::create_dir_all(to.join(d))?; }
     // All are there before the first one is replaced.
     let part = |f: &str| to.join(format!("{f}.new"));
-    let r = all.iter().try_for_each(|f| fs::copy(from.join(f), part(f)).map(drop)).and_then(|()| all.iter().try_for_each(|f| fs::rename(part(f), to.join(f))));
+    let r = all.iter().try_for_each(|f| fs::copy(from.join(f), part(f)).map(drop)).and_then(|()| all.iter().try_for_each(|f| put(&part(f), &to.join(f))));
     if r.is_err() { all.iter().for_each(|f| drop(fs::remove_file(part(f)))); }
     r
 }
+/// Puts a file in the place of another. One that an agent still uses cannot be replaced, but Windows lets it step aside;
+/// the agent goes on with the old one until it starts again.
+fn put(new: &Path, at: &Path) -> io::Result<()> {
+    olds(at).for_each(|p| drop(fs::remove_file(p)));
+    let Err(e) = fs::rename(new, at) else { return Ok(()) };
+    let Some(aside) = olds(at).find(|p| !p.exists()) else { return Err(e) };
+    fs::rename(at, &aside)?;
+    fs::rename(new, at).inspect_err(|_| drop(fs::rename(&aside, at)))
+}
+fn olds(at: &Path) -> impl Iterator<Item = PathBuf> + use<> {
+    let at = at.as_os_str().to_owned();
+    (1..20).map(move |n| [&at, OsStr::new(&format!(".old{n}"))].into_iter().collect::<OsString>().into())
+}
 /// By name only, so nothing else that lies in the folder is touched; a folder goes only when it is empty.
 fn remove_files(dir: &Path) {
-    for f in FILES.iter() { let _ = fs::remove_file(dir.join(f)); }
+    for f in FILES.iter() { olds(&dir.join(f)).chain([dir.join(f)]).for_each(|p| drop(fs::remove_file(p))); }
     for d in FOLDERS { let _ = fs::remove_dir(dir.join(d)); }
     let _ = fs::remove_dir(dir);
 }
@@ -149,6 +186,10 @@ fn finish_later(dir: &Path) -> io::Result<()> {
 }
 
 static REMOVES: AtomicBool = AtomicBool::new(false);
+/// Is this the installed copy? A portable one is not touched by an installer.
+pub fn here() -> bool { Reg::real().installed().is_some_and(|d| same(&d, &exe_folder())) }
+/// Started by the program itself, which is just closing.
+fn auto() -> bool { std::env::args().any(|a| a == "--update") }
 
 #[tauri::command(async)]
 fn setup_state() -> Value {
@@ -158,6 +199,7 @@ fn setup_state() -> Value {
         "language": if greek() { "el" } else { "en" },
         "version": env!("CARGO_PKG_VERSION"),
         "installed": at,
+        "auto": at.is_some() && auto(),
         "folder": at.clone().unwrap_or_else(|| PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default()).join("Programs\\MeshZ")),
         "start_menu": at.is_none() || links()[0].is_file(),
         // The user wants a shortcut from every installer, also when an older install had none.
@@ -175,7 +217,7 @@ fn setup_install(choice: Choice) -> Result<PathBuf, String> {
     if same(&exe_folder(), &dir) { return Err("bad_folder".into()) }
     let r = Reg::real();
     let before = r.installed();
-    for d in before.iter().chain([&dir]) { at_rest(d)?; }
+    for d in before.iter().chain([&dir]) { at_rest(d, false)?; }
     copy_files(&exe_folder(), &dir).map_err(text)?;
     r.listed(&dir).map_err(text)?;
     let exe = dir.join(EXE);
@@ -189,7 +231,7 @@ fn setup_install(choice: Choice) -> Result<PathBuf, String> {
 fn setup_remove(keep: bool) -> Result<(), String> {
     let r = Reg::real();
     let dir = r.installed().ok_or("not_installed")?;
-    at_rest(&dir)?;
+    at_rest(&dir, true)?;
     r.forget();
     links().iter().for_each(|l| drop(fs::remove_file(l)));
     if !keep {

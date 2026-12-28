@@ -24,12 +24,16 @@ pub struct Settings {
     pub keep_track: bool,
     /// Devices that answered once, the last one first.
     pub known: Vec<Known>,
+    /// Ask GitHub once a day for a new version; when that was last, and the version that the person does not want.
+    pub updates: bool,
+    pub looked: u64,
+    pub skipped: String,
 }
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Known { /** as in link.rs, `Way::key` */ pub key: String, pub name: String }
 impl Default for Settings {
-    fn default() -> Self { Self { language: "".into(), theme: "".into(), glass: "tinted".into(), window_buttons: "win".into(), map_online: false, auto: true, notify: true, agents: true, keep_track: false, known: vec![] } }
+    fn default() -> Self { Self { language: "".into(), theme: "".into(), glass: "tinted".into(), window_buttons: "win".into(), map_online: false, auto: true, notify: true, agents: true, keep_track: false, known: vec![], updates: true, looked: 0, skipped: "".into() } }
 }
 
 /// The folder for everything MeshZ remembers, when it is carried along: a file named "portable" lies beside the program.

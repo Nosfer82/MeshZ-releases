@@ -31,7 +31,7 @@ You need Windows 10 or 11 (64-bit) and a Meshtastic device.
 
 Use the phone or the PC, not both together: each new message goes only to the one that reads it first.
 
-**Update:** close MeshZ and open the newer `MeshZ-Setup.exe`; everything stays. **Remove:** Windows Settings > Apps > MeshZ.
+**Update:** MeshZ tells you when a new version is out and installs it when you press Update. It asks GitHub once a day, and Settings can turn that off. A portable copy opens the page instead. At an update everything stays. **Remove:** Windows Settings > Apps > MeshZ.
 
 *Εγκατάσταση: κατέβασε το MeshZ-Setup.exe από τα [Releases](../../releases/latest), άνοιξέ το και πάτησε «Εγκατάσταση». Αν τα Windows δείξουν προειδοποίηση, πάτησε «Περισσότερες πληροφορίες» και «Εκτέλεση ούτως ή άλλως». Μετά σύνδεσε τη συσκευή με καλώδιο που περνά και δεδομένα.*
 
@@ -45,7 +45,7 @@ Use the phone or the PC, not both together: each new message goes only to the on
 
 Not in it: firmware updates, reset, MeshCore devices.
 
-**How far it is tested (0.4.0):** a real SenseCAP T1000-E by USB: reading, changing a setting, adding channels. Everything else, also Bluetooth, Wi-Fi, other devices and several at once, was tried only with pretend devices.
+**How far it is tested (0.5.0):** a real SenseCAP T1000-E by USB: reading, changing a setting, adding channels. Everything else, also Bluetooth, Wi-Fi, other devices and several at once, was tried only with pretend devices.
 
 ## Build
 ```
@@ -62,6 +62,6 @@ Everything that goes to a device passes one gate, `crates/app/src/wire.rs`; `fle
 ## Licence and legal
 GNU General Public License, version 3 (see LICENSE), because MeshZ contains Meshtastic's message definitions. The whole source code of the program is on this page, and with every release. Other parts: THIRD-PARTY.txt and `licences`.
 
-MeshZ comes without any warranty. You are responsible for following the radio rules of your country; other people can hear what your device sends, and on public channels they can read it.
+Once a day MeshZ asks GitHub whether there is a new version, which Settings can turn off; nothing about you or your devices is sent. MeshZ comes without any warranty. You are responsible for following the radio rules of your country; other people can hear what your device sends, and on public channels they can read it.
 
 Meshtastic is a registered trademark of Meshtastic LLC. MeshZ is not made or endorsed by Meshtastic, Seeed Studio or any other maker of devices.

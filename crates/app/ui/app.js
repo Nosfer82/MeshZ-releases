@@ -1,3 +1,4 @@
+import { look as newer } from './update.js';
 import { h, sheet, choose } from './dom.js';
 import { t, why, local } from './words.js';
 import { line, tracker, board } from './icons.js';
@@ -11,6 +12,7 @@ look(S.set, boot.windows_language); // the words are needed from here on
 const EVERYONE = 0xFFFFFFFF;
 const C = () => S.link.card?.complete ? S.link.card : null;
 const save = () => invoke('save_settings', { settings: S.set }).catch(problem);
+const keep_new = { get set() { return S.set; }, save, busy: () => false, close: () => new Promise(r => setTimeout(r, 900)).then(() => me.close()) };
 const nowDev = () => S.devices.find(d => d.now);
 const num = (n, d = 0) => n.toLocaleString(local(), { minimumFractionDigits: d, maximumFractionDigits: d });
 
@@ -316,7 +318,7 @@ async function program() {
     const again = () => { look(S.set, boot.windows_language); invoke('set_look', { theme: S.set.theme, glass: S.set.glass }).catch(problem); save(); world.askB.replaceChildren(line('map'), t('map_ask')); draw(); };
     const f = (word, k, answers, after = again) => h('div', { class: 'f' }, h('span', { class: 'lab' }, t(word)), seg(S.set[k], answers, v => { S.set[k] = v; after(); if (k === 'language') { close(); program(); } }));
     return [h('h2', {}, t('settings')), h('div', { class: 'form' }, f('g_lang', 'language', [['', t('g_win')], ['el', 'Ελληνικά'], ['en', 'English']]), f('g_theme', 'theme', [['', t('g_win')], ['light', t('g_light')], ['dark', t('g_dark')]]), f('g_glass', 'glass', [['tinted', t('g_tinted')], ['clear', t('g_clear')], ['solid', t('g_solid')]]), f('g_buttons', 'window_buttons', [['win', t('g_win')], ['mac', t('g_mac')]]),
-      f('g_notify', 'notify', [[true, t('yes')], [false, t('no')]], save), h('p', {}, t('g_notify_x')), f('g_agents', 'agents', [[true, t('yes')], [false, t('no')]], save), h('p', {}, t('g_agents_x')), f('g_auto', 'auto', [[true, t('yes')], [false, t('no')]], save), f('g_map', 'map_online', [[true, t('yes')], [false, t('no')]], async () => { await save(); world.draw(); }), h('p', {}, t('map_ask_x')), h('div', {}, h('button', { class: 'btn', onclick: () => invoke('map_forget').then(() => { forget(); note('ok', t('map_deled')); }).catch(problem) }, t('map_del')), ' ', h('button', { class: 'btn', onclick: async () => { if (await choose(t('places_del_t'), '', [['y', t('del')]], true)) invoke('places_forget').then(loadPlaces).catch(problem); } }, t('places_del'))), h('p', {}, t('about', { x: boot.version }))), h('div', { class: 'end' }, h('button', { class: 'btn main', autofocus: true, onclick: () => close() }, t('close')))];
+      f('g_notify', 'notify', [[true, t('yes')], [false, t('no')]], save), h('p', {}, t('g_notify_x')), f('g_agents', 'agents', [[true, t('yes')], [false, t('no')]], save), h('p', {}, t('g_agents_x')), f('g_auto', 'auto', [[true, t('yes')], [false, t('no')]], save), f('g_map', 'map_online', [[true, t('yes')], [false, t('no')]], async () => { await save(); world.draw(); }), h('p', {}, t('map_ask_x')), h('div', {}, h('button', { class: 'btn', onclick: () => invoke('map_forget').then(() => { forget(); note('ok', t('map_deled')); }).catch(problem) }, t('map_del')), ' ', h('button', { class: 'btn', onclick: async () => { if (await choose(t('places_del_t'), '', [['y', t('del')]], true)) invoke('places_forget').then(loadPlaces).catch(problem); } }, t('places_del'))), h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: S.set.updates, onchange: e => { S.set.updates = e.target.checked; save(); } }), t('u_ask')), h('p', {}, t('about', { x: boot.version }))), h('div', { class: 'end' }, h('button', { class: 'btn', onclick: () => { close(); newer(keep_new, true); } }, t('u_look')), h('button', { class: 'btn main', autofocus: true, onclick: () => close() }, t('close')))];
   }, true);
 }
 
@@ -342,3 +344,4 @@ S.devices = await invoke('devices'); S.ports = await invoke('ports');
 S.was = S.link.state; S.asks = await invoke('asks'); await loadPlaces();
 draw();
 await me.show();
+setTimeout(() => newer(keep_new), 6000);
