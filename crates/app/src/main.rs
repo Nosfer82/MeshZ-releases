@@ -14,6 +14,7 @@ mod link;
 mod mcp;
 mod net;
 mod newer;
+mod one;
 mod pipe;
 mod settings;
 mod tiles;
@@ -45,6 +46,7 @@ fn main() {
     if std::env::args().nth(1).as_deref() == Some("--mcp") { return mcp::run(agent::Messenger) }
     if tauri::webview_version().is_err() { return install::no_webview() }
     if let Some(a) = std::env::args().skip(1).find(|a| a == "--setup" || a == "--uninstall") { return install::run(a == "--uninstall") }
+    let Some(first) = one::first("MeshZ", &settings::home()) else { return };
     let app = tauri::Builder::default()
         .manage(settings::Kept::load())
         .manage(fleet::Fleet::default())
@@ -54,12 +56,14 @@ fn main() {
             link::look_channels, link::make_channels, link::share, link::share_copy, link::question, link::asks, link::range, link::places, link::places_forget, link::history,
             newer::update_look, newer::update_go, newer::update_stop, newer::update_page
         ])
-        .setup(|app| {
+        .setup(move |app| {
             let mut w = WebviewWindowBuilder::new(app.handle(), "main", WebviewUrl::App("index.html".into()));
             if let Some(d) = settings::portable() { w = w.data_directory(d.join("web")); }
             w.title("MeshZ").inner_size(1280.0, 760.0).min_inner_size(900.0, 580.0).decorations(false).transparent(true).background_color(Color(0, 0, 0, 0)).shadow(true).visible(false).center().build()?;
             fleet::run(app.handle());
             agent::serve(app.handle().clone());
+            let a = app.handle().clone();
+            first.listen(move || if let Some(w) = a.get_webview_window("main") { let _ = w.unminimize().and_then(|_| w.show()).and_then(|_| w.set_focus()); });
             Ok(())
         })
         .build(tauri::generate_context!())

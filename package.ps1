@@ -1,6 +1,8 @@
 # Puts the finished portable version together in ..\release. The "data" folder there (messages, backups) is kept and never packed.
+# -Portable <folder> puts it together somewhere else and leaves the copy in ..\release, which may be in use, as it is.
+param([string]$Portable)
 $ErrorActionPreference = 'Stop'
-$here = $PSScriptRoot; $out = Join-Path $here '..\release\MeshZ-portable'
+$here = $PSScriptRoot; $out = if ($Portable) { $Portable } else { Join-Path $here '..\release\MeshZ-portable' }
 New-Item -ItemType Directory -Force "$out\licences" | Out-Null
 # A running program can be renamed, not replaced: the person goes on with the old one until they close it.
 function Set-Program($to) { Get-ChildItem (Split-Path $to) -Filter 'MeshZ.old-*.exe' -ErrorAction SilentlyContinue | ForEach-Object { try { Remove-Item $_.FullName -Force -ErrorAction Stop } catch {} }; if (Test-Path $to) { try { Copy-Item "$here\target\release\meshz.exe" $to -Force -ErrorAction Stop; return } catch { Rename-Item $to ("MeshZ.old-" + (Get-Date -Format 'yyyyMMddHHmmss') + '.exe') } }; Copy-Item "$here\target\release\meshz.exe" $to -Force }

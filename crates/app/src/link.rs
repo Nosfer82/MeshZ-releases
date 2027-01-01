@@ -39,7 +39,7 @@ pub struct Shared {
 }
 /// Calls again and again while the person walks.
 pub struct Range { until: Instant, next: Instant, pub why: Option<&'static str> }
-enum Check { Wish(Wish), Copy(String), Channels(Vec<pb::Channel>, [Option<u32>; 8]) }
+enum Check { Wish(Wish), Copy(String), Channels(Vec<pb::Channel>, Vec<String>) }
 pub type Hub = Arc<Hubs>;
 #[derive(Default)]
 pub struct Hubs { s: Mutex<Shared>, turn: AtomicU32, pub pretend: Mutex<Option<demo::Pretend>> }
@@ -152,7 +152,7 @@ fn talk(hub: &Hub, tell: &dyn Tell, line: &mut dyn Line, rx: &Receiver<Order>, m
                 if n.complete {
                     s.state = "live"; s.why = None; reading = false;
                     if let Some(c) = s.check.take() {
-                        let left = match &c { Check::Wish(w) => edit::plan(&s.card, w), Check::Copy(f) => edit::back(&s.card, f), Check::Channels(all, moved) => if channels::reached(&s.card, all) { s.card.book.move_channels(moved); talked = true; Ok(Plan::default()) } else { Ok(Plan { rows: vec![("channels".into(), Value::Null, Value::Null)], parts: vec![A::BeginEditSettings(true)] }) } };
+                        let left = match &c { Check::Wish(w) => edit::plan(&s.card, w), Check::Copy(f) => edit::back(&s.card, f), Check::Channels(all, gone) => if channels::reached(&s.card, all) { s.card.book.forget(gone); talked = true; Ok(Plan::default()) } else { Ok(Plan { rows: vec![("channels".into(), Value::Null, Value::Null)], parts: vec![A::BeginEditSettings(true)] }) } };
                         tell.tell("card", view(&s));
                         tell.tell("written", match left { Ok(p) if p.parts.is_empty() => json!({"ok": true}), Ok(p) => json!({"ok": false, "why": "differs", "rows": p.rows.iter().map(|r| &r.0).collect::<Vec<_>>()}), Err(e) => json!({"ok": false, "why": e}) });
                     }
@@ -287,7 +287,8 @@ pub fn send_text(hub: &Hub, tell: &dyn Tell, channel: u32, who: u32, text: &str)
     let (id, t) = mesh(if who == 0 { wire::EVERYONE } else { who }, channel, pb::PortNum::TextMessageApp, text.into(), s.card.hops());
     let p = pack(t, me)?;
     s.orders.as_ref().ok_or("not_connected")?.send(Order::Send(p, id)).map_err(|_| "not_connected")?;
-    s.card.book.add(Note { id, from: me, to: if who == 0 { wire::EVERYONE } else { who }, channel, text: text.into(), time: now(), mine: true, seen: true, state: "sent".into() });
+    let of = s.card.tag(if who == 0 { wire::EVERYONE } else { who }, channel);
+    s.card.book.add(Note { id, from: me, to: if who == 0 { wire::EVERYONE } else { who }, channel, of, text: text.into(), time: now(), mine: true, seen: true, state: "sent".into() });
     let _ = s.card.book.save();
     tell.tell("talk", json!(s.card.book.notes));
     Ok(())
@@ -339,7 +340,7 @@ pub fn backup_forget(file: String) -> Result<(), String> { edit::forget(&file) }
 pub fn look_back(file: String, fleet: State<Fleet>) -> Result<Value, String> { edit::back(&fleet.now().lock().card, &file).map(rows) }
 #[tauri::command]
 pub fn make_back(app: AppHandle, file: String, rows: usize, fleet: State<Fleet>) -> Result<(), String> { write(&fleet.now(), &fleet.voice(&app), move |c| Ok((edit::back(c, &file)?, Check::Copy(file.clone()))), rows) }
-fn channel_plan(c: &Card, what: &channels::Do) -> Result<(Plan, Check), String> { let t = channels::target(c, what)?; Ok((Plan { rows: t.rows, parts: t.parts }, Check::Channels(t.all, t.moved))) }
+fn channel_plan(c: &Card, what: &channels::Do) -> Result<(Plan, Check), String> { let t = channels::target(c, what)?; Ok((Plan { rows: t.rows, parts: t.parts }, Check::Channels(t.all, t.gone))) }
 #[tauri::command]
 pub fn look_channels(what: channels::Do, fleet: State<Fleet>) -> Result<Value, String> { channel_plan(&fleet.now().lock().card, &what).map(|p| rows(p.0)) }
 #[tauri::command]
@@ -437,9 +438,16 @@ mod tests {
         let add = channels::Do::Add { name: "Test".into(), own: false, exact: 0 };
         write(&h, &*e, |c| channel_plan(c, &add), 1).unwrap(); done(1);
         assert_eq!(h.lock().card.view()["channels"].as_array().unwrap().len(), 3);
-        h.lock().card.book.add(Note { id: 77777, from: 5, to: wire::EVERYONE, channel: 2, ..Default::default() });
+        { let mut s = h.lock(); for (id, channel) in [(77776, 1), (77777, 2)] { let of = s.card.tag(wire::EVERYONE, channel); s.card.book.add(Note { id, from: 5, to: wire::EVERYONE, channel, of, ..Default::default() }); } }
+        // The copy from before has other channels: what was said in "Test" must not turn up in another one.
+        let old = edit::list().into_iter().find(|c| c["channels"] == 2).unwrap()["file"].as_str().unwrap().to_string();
         write(&h, &*e, |c| channel_plan(c, &channels::Do::Remove { index: 1 }), 1).unwrap(); done(2);
         let s = h.lock(); assert_eq!(s.card.view()["channels"][1]["name"], "Test"); assert_eq!(s.card.book.notes.iter().find(|n| n.id == 77777).unwrap().channel, 1);
+        assert!(!s.card.book.notes.iter().any(|n| n.id == 77776), "deleted with its channel"); drop(s);
+        let back = |c: &Card| Ok((edit::back(c, &old)?, Check::Copy(old.clone())));
+        let rows = edit::back(&h.lock().card, &old).unwrap().rows.len();
+        write(&h, &*e, back, rows).unwrap(); done(3);
+        let s = h.lock(); assert_ne!(s.card.view()["channels"][1]["name"], "Test"); assert_eq!(s.card.book.notes.iter().find(|n| n.id == 77777).unwrap().channel, crate::book::GONE, "waits, in no other channel");
     }
     #[test]
     fn writes_only_after_a_copy_and_checks_the_result() {

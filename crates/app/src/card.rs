@@ -85,7 +85,7 @@ impl Card {
             F::Channel(c) => { self.same(&f, raw); self.channels.insert(c.index, c); }
             F::Config(c) => if let Some(k) = config_kind(&c) { self.same(&f, raw); self.config.insert(k, c); },
             F::ModuleConfig(m) => if let Some(k) = module_kind(&m) { self.same(&f, raw); self.module.insert(k, m); } else { self.newer = true },
-            F::ConfigCompleteId(_) => { self.complete = true; news.complete = true; }
+            F::ConfigCompleteId(_) => { self.complete = true; news.complete = true; let t = crate::channels::tags(self); news.talk |= self.book.settle(&t); }
             F::Packet(p) => self.packet(p, &mut news),
             _ => news.card = false,
         }
@@ -122,7 +122,8 @@ impl Card {
             Ok(pb::PortNum::TextMessageApp) => {
                 let mine = from == self.me;
                 let text = String::from_utf8_lossy(body).into_owned();
-                if self.book.add(Note { id: p.id, from, to: p.to, channel: p.channel, text, time, mine, seen: mine, state: if mine { "sent".into() } else { "".into() } }) { news.talk = true; news.fresh = !mine; }
+                let of = self.tag(p.to, p.channel);
+                if self.book.add(Note { id: p.id, from, to: p.to, channel: p.channel, of, text, time, mine, seen: mine, state: if mine { "sent".into() } else { "".into() } }) { news.talk = true; news.fresh = !mine; }
             }
             Ok(pb::PortNum::RoutingApp) => if let Ok(r) = pb::Routing::decode(body) && let Some(pb::routing::Variant::ErrorReason(e)) = r.variant {
                 news.talk |= self.book.answer(d.request_id, from, e);
@@ -137,6 +138,8 @@ impl Card {
         }
     }
 
+    /// For a message: which channel it belongs to, when it is for everyone there.
+    pub fn tag(&self, to: u32, channel: u32) -> String { self.channels.get(&(channel as i32)).filter(|c| to == u32::MAX && c.role != 0).and_then(|c| c.settings.as_ref()).map(crate::channels::tag).unwrap_or_default() }
     pub fn lora(&self) -> Option<&pb::config::LoRaConfig> { match self.config.get(&6)?.payload_variant.as_ref()? { C::Lora(l) => Some(l), _ => None } }
     pub fn position(&self) -> Option<&pb::config::PositionConfig> { match self.config.get(&2)?.payload_variant.as_ref()? { C::Position(l) => Some(l), _ => None } }
     pub fn bluetooth(&self) -> Option<&pb::config::BluetoothConfig> { match self.config.get(&7)?.payload_variant.as_ref()? { C::Bluetooth(l) => Some(l), _ => None } }

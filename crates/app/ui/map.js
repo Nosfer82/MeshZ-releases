@@ -30,7 +30,7 @@ export class World {
     this.ground = h('div', { class: 'ground' }); this.marks = h('div', { class: 'marks' }); this.extra = h('div', { class: 'marks through' }); this.track = []; this.spots = []; this.cap = h('div', { class: 'cap' });
     this.askB = h('button', { class: 'cap ask', onclick: ask }, line('map'), t('map_ask'));
     this.credit = h('div', { class: 'credit' }, '© OpenStreetMap');
-    this.el = h('div', { class: 'card world', tabindex: 0, 'aria-label': t('map') }, this.ground, this.extra, this.marks, h('div', { class: 'mapbar' }, [['add', 'bigger', () => this.zoom(1)], ['minus', 'smaller', () => this.zoom(-1)], ['me', 'fit', () => { this.moved = false; this.draw(); }]].map(([i, w, f]) => h('button', { title: t(w), 'aria-label': t(w), onclick: f }, line(i)))), h('div', { class: 'caps' }, this.cap, this.askB), this.credit);
+    this.el = h('div', { class: 'card world', tabindex: 0, 'aria-label': t('map') }, this.ground, this.extra, this.marks, h('div', { class: 'mapbar' }, [['add', 'bigger', () => this.zoom(1)], ['minus', 'smaller', () => this.zoom(-1)], ['me', 'fit', () => { this.moved = false; this.draw(); }]].map(([i, w, f]) => h('button', { title: t(w), 'aria-label': t(w), onclick: f }, line(i)))), this.caps = h('div', { class: 'caps' }, this.cap, this.askB), this.credit);
     this.el.addEventListener('wheel', e => { e.preventDefault(); const r = this.el.getBoundingClientRect(); this.zoom(e.deltaY < 0 ? 1 : -1, [e.clientX - r.left, e.clientY - r.top]); }, { passive: false });
     this.el.addEventListener('keydown', e => { const m = { ArrowLeft: [-80, 0], ArrowRight: [80, 0], ArrowUp: [0, -80], ArrowDown: [0, 80] }[e.key]; if (m) { e.preventDefault(); this.shift(...m); } else if (e.key === '+' || e.key === '=') this.zoom(1); else if (e.key === '-') this.zoom(-1); });
     this.el.addEventListener('pointerdown', e => { if (e.button || e.target.closest('button')) return; this.el.setPointerCapture(e.pointerId); let [x, y] = [e.clientX, e.clientY]; const go = e => { this.shift(x - e.clientX, y - e.clientY); [x, y] = [e.clientX, e.clientY]; }, end = () => { this.el.removeEventListener('pointermove', go); this.el.removeEventListener('pointerup', end); this.el.removeEventListener('pointercancel', end); }; this.el.addEventListener('pointermove', go); this.el.addEventListener('pointerup', end); this.el.addEventListener('pointercancel', end); });
@@ -48,7 +48,12 @@ export class World {
   draw() {
     const w = this.el.clientWidth, g = this.el.clientHeight; if (!w || !g) return;
     const on = this.online(); this.askB.hidden = on || !this.points.length; this.credit.hidden = !on || !this.points.length;
-    if (!this.moved || !this.view) this.view = fitting(this.points.filter(p => p.near).flatMap(p => p.own ? around(p) : [[p.lat, p.lon]]), w, g) || fitting(this.points.map(p => [p.lat, p.lon]), w, g);
+    if (!this.moved || !this.view) {
+      // The words at the bottom must not lie over a mark, so the points get the room above them.
+      const low = this.caps.offsetHeight ? Math.min(this.caps.offsetHeight + 12, g / 2) : 0, room = g - low;
+      this.view = fitting(this.points.filter(p => p.near).flatMap(p => p.own ? around(p) : [[p.lat, p.lon]]), w, room) || fitting(this.points.map(p => [p.lat, p.lon]), w, room);
+      if (this.view) { const { z, at } = this.view, c = project(...at, z); this.view.at = unproject(c[0], c[1] + low / 2, z); }
+    }
     if (!this.view) { this.ground.replaceChildren(h('div', { class: 'empty' }, t('no_place'))); this.marks.replaceChildren(); this.extra.replaceChildren(); return; }
     const { z, at } = this.view, c = project(...at, z), left = c[0] - w / 2, top = c[1] - g / 2, spot = p => { const q = project(p.lat, p.lon, z); return [q[0] - left, q[1] - top]; };
     const own = this.points.find(p => p.own);
@@ -60,7 +65,8 @@ export class World {
     for (const p of parts) if (p.length > 1) { const l = document.createElementNS(NS, 'polyline'); l.setAttribute('points', p.join(' ')); svg.append(l); }
     const ring = p => { const [x, y] = spot(p), r = p.off / metres(p.lat, z); return h('div', { class: 'off' + (p.own ? ' own' : ''), 'data-n': String(p.num), style: `left:${x - r}px;top:${y - r}px;width:${2 * r}px;height:${2 * r}px` }); };
     this.extra.replaceChildren(...this.points.filter(p => p.off).map(ring), svg, ...this.spots.map(s => { const [x, y] = at_(s.lat, s.lon); return x > -20 && y > -20 && x < w + 20 && y < g + 20 && h('i', { class: 'spot' + (s.n ? ' yes' : ''), style: `left:${x}px;top:${y}px`, title: t('spot_n', { n: s.n }) }, s.n ? String(s.n) : '×'); }).filter(Boolean));
-    this.marks.replaceChildren(...this.points.map(p => { const [x, y] = spot(p); return x > -40 && y > -40 && x < w + 40 && y < g + 40 && h('button', { class: 'mark' + (p.own ? ' own' : '') + (p.own && p.off ? ' rough' : ''), onpointerenter: () => this.extra.querySelector(`[data-n="${p.num}"]`)?.classList.add('seen'), onpointerleave: () => this.extra.querySelector(`[data-n="${p.num}"]`)?.classList.remove('seen'), style: `left:${x}px;top:${y}px;${p.own ? '' : `background:${p.color}`}`, title: p.name, 'aria-label': p.name, onclick: () => !p.own && this.pick(p.num) }, p.own ? '' : p.short); }).filter(Boolean));
+    // The own one first, so that a node close by lies over it and can be clicked.
+    this.marks.replaceChildren(...[...this.points].sort((a, b) => !!b.own - !!a.own).map(p => { const [x, y] = spot(p); return x > -40 && y > -40 && x < w + 40 && y < g + 40 && h('button', { class: 'mark' + (p.own ? ' own' : '') + (p.own && p.off ? ' rough' : ''), onpointerenter: () => this.extra.querySelector(`[data-n="${p.num}"]`)?.classList.add('seen'), onpointerleave: () => this.extra.querySelector(`[data-n="${p.num}"]`)?.classList.remove('seen'), style: `left:${x}px;top:${y}px;${p.own ? '' : `background:${p.color}`}`, title: p.name, 'aria-label': p.name, onclick: () => !p.own && this.pick(p.num) }, p.own ? '' : p.short); }).filter(Boolean));
   }
   tiles(z, left, top, w, g) {
     const n = 2 ** z, want = new Map();

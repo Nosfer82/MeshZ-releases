@@ -4,7 +4,7 @@ use base64::{Engine, engine::general_purpose::{URL_SAFE, URL_SAFE_NO_PAD}};
 use meshtastic::{Message, protobufs::{self as pb, admin_message::PayloadVariant as A}};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use windows::Win32::Security::Cryptography::{BCRYPT_USE_SYSTEM_PREFERRED_RNG, BCryptGenRandom};
+use windows::Win32::Security::Cryptography::{BCRYPT_SHA256_ALG_HANDLE, BCRYPT_USE_SYSTEM_PREFERRED_RNG, BCryptGenRandom, BCryptHash};
 
 #[derive(Clone, Deserialize)]
 #[serde(tag = "do", rename_all = "lowercase", deny_unknown_fields)]
@@ -20,7 +20,17 @@ pub enum Do {
 /// Their key is known to all: it stands in the community's own link.
 const PUBLIC: [&str; 2] = ["Test", "Bots"];
 const PUBLIC_KEY: [u8; 1] = [2];
-pub struct Target { pub all: Vec<pb::Channel>, /** where each old channel is now */ pub moved: [Option<u32>; 8], pub parts: Vec<A>, pub rows: Vec<(String, Value, Value)> }
+pub struct Target { pub all: Vec<pb::Channel>, /** tags of the channels that are no longer there */ pub gone: Vec<String>, pub parts: Vec<A>, pub rows: Vec<(String, Value, Value)> }
+
+/// Tells channels apart by name and key, without giving the key away.
+pub fn tag(s: &pb::ChannelSettings) -> String {
+    let (mut b, mut h) = ([s.name.as_bytes(), &[0], &s.psk].concat(), [0; 32]);
+    b.splice(0..0, *b"MeshZ channel ");
+    if unsafe { BCryptHash(BCRYPT_SHA256_ALG_HANDLE, None, &b, &mut h) }.is_err() { return String::new() }
+    h[..8].iter().map(|b| format!("{b:02x}")).collect()
+}
+/// Place and tag of every working channel.
+pub fn tags(c: &Card) -> Vec<(u32, String)> { c.channels.values().filter(|x| x.role != 0).filter_map(|x| Some((x.index as u32, tag(x.settings.as_ref()?)))).filter(|x| !x.1.is_empty()).collect() }
 
 fn random() -> Result<Vec<u8>, String> { let mut k = vec![0; 32]; unsafe { BCryptGenRandom(None, &mut k, BCRYPT_USE_SYSTEM_PREFERRED_RNG) }.ok().map_err(|_| "no_key_made")?; Ok(k) }
 fn good_name(s: &str) -> Result<String, String> {
@@ -90,12 +100,12 @@ pub fn target(c: &Card, what: &Do) -> Result<Target, String> {
         }
     }
     // Working channels must follow each other without a gap.
-    let mut moved = [None; 8];
-    for (i, (old, _)) in now.iter().enumerate() { if let Some(o) = old && let Some(m) = moved.get_mut(*o as usize) { *m = Some(i as u32) } }
+    let stay: Vec<_> = now.iter().map(|(_, s)| tag(s)).collect();
+    let gone = tags(c).into_iter().map(|x| x.1).filter(|t| !stay.contains(t)).collect();
     let all: Vec<_> = (0..8).map(|i| match now.get(i) { Some((_, s)) => pb::Channel { index: i as i32, role: if i == 0 { 1 } else { 2 }, settings: Some(s.clone()) }, None => pb::Channel { index: i as i32, role: 0, settings: Some(Default::default()) } }).collect();
     let none = pb::Channel::default();
     let parts = all.iter().filter(|n| !same(n, c.channels.get(&n.index).unwrap_or(&none))).cloned().map(A::SetChannel).collect();
-    Ok(Target { all, moved, parts, rows })
+    Ok(Target { all, gone, parts, rows })
 }
 pub fn reached(c: &Card, all: &[pb::Channel]) -> bool { let none = pb::Channel::default(); all.iter().all(|n| same(n, c.channels.get(&n.index).unwrap_or(&none))) }
 
@@ -156,7 +166,7 @@ mod tests {
         for (n, e) in [("", "bad_name"), ("Admin", "bad_name"), ("Οικογένεια", "long_channel")] { assert_eq!(add(&c, n, true).err().as_deref(), Some(e)) }
         for x in a.all { c.channels.insert(x.index, x); }
         let t = target(&c, &Do::Remove { index: 1 }).unwrap();
-        assert_eq!((t.moved[0], t.moved[1], t.moved[2]), (Some(0), None, Some(1)));
+        assert_eq!(t.gone, [tags(&c)[1].1.clone()]);
         assert_eq!(t.all[1].settings.as_ref().unwrap().name, "Οικογ"); assert_eq!(t.all[2].role, 0); assert_eq!(t.parts.len(), 2);
         assert_eq!(target(&c, &Do::Remove { index: 0 }).err().as_deref(), Some("main_stays"));
         assert_eq!(target(&c, &Do::Exact { index: 0, exact: 13 }).err().as_deref(), Some("nothing"));

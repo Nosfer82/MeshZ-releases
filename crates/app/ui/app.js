@@ -90,6 +90,8 @@ async function drawHistory(box) {
 }
 
 // ---- messages
+/** Messages whose channel is not on the card now; see book.rs. */
+const GONE = 255;
 const same = (n, w) => w.node ? n.to !== EVERYONE && (n.mine ? n.to : n.from) === w.node : n.to === EVERYONE && n.channel === w.channel;
 const fresh = w => S.talk.filter(n => !n.seen && !n.mine && (!w || same(n, w))).length;
 const draftKey = w => w.node ? 'n' + w.node : 'c' + w.channel;
@@ -97,9 +99,9 @@ const bubbles = list => list.map(n => h('div', { class: 'm' + (n.mine ? ' me' : 
 const conversation = most => { const l = S.talk.filter(n => same(n, S.who)); return h('div', { class: 'chat scroll' }, l.length ? bubbles(l.slice(-most)) : h('div', { class: 'none' }, t('no_msgs'))); };
 function sayBox() {
   const c = C()?.channels.find(c => c.index === S.who.channel), w = { ...S.who };
-  const input = h('input', { class: 'in', value: S.drafts.get(draftKey(w)) || '', placeholder: w.node ? t('write_to', { x: nameOf(w.node) }) : c?.lock === 'own' ? t('everyone') : t('everyone_pub'), 'aria-label': t('messages'), maxlength: 400 });
+  const input = h('input', { class: 'in', value: S.drafts.get(draftKey(w)) || '', disabled: !w.node && !c, placeholder: !w.node && !c ? t('c_old_x') : w.node ? t('write_to', { x: nameOf(w.node) }) : c?.lock === 'own' ? t('everyone') : t('everyone_pub'), 'aria-label': t('messages'), maxlength: 400 });
   const left = h('span', { class: 'left' }), b = h('button', { class: 'btn main', onclick: () => go() }, t('send'));
-  const count = () => { const n = new TextEncoder().encode(input.value.trim()).length; left.textContent = n ? 200 - n : ''; left.classList.toggle('over', n > 200); b.disabled = !n || n > 200 || S.link.state !== 'live'; S.drafts.set(draftKey(w), input.value); };
+  const count = () => { const n = new TextEncoder().encode(input.value.trim()).length; left.textContent = n ? 200 - n : ''; left.classList.toggle('over', n > 200); b.disabled = !n || n > 200 || (!w.node && !c) || S.link.state !== 'live'; S.drafts.set(draftKey(w), input.value); };
   const go = async () => { if (b.disabled) return; const text = input.value; b.disabled = true; try { await invoke('say', { channel: w.node ? 0 : w.channel, who: w.node, text }); input.value = ''; } catch (e) { problem(e); } count(); };
   input.addEventListener('input', count); input.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing && !e.repeat) go(); });
   count();
@@ -134,7 +136,7 @@ function feedMap() {
 const warnings = c => [!c.legal && h('div', { class: 'warnline' }, t('region_bad')), c.newer && h('div', { class: 'warnline' }, t('newer'))];
 const model = c => c.model || '';
 const about = c => h('div', { class: 'card dev' }, c.tracker ? tracker() : board(), h('div', {}, h('b', {}, c.name || c.id), h('p', {}, model(c)), h('p', { style: 'margin-top:6px' }, `Meshtastic ${c.firmware} · ${c.region}`), h('div', { class: 'chips' }, h('span', { class: 'chip' }, h('i', { class: 'dot' + (S.link.state === 'live' ? '' : ' wait') }), t('by_' + (S.link.way?.by || 'usb'))), h('button', { class: 'chip', onclick: () => invoke('disconnect', { key: null }).catch(problem) }, t('disconnect')))));
-const mainName = c => { const x = c.channels.find(x => x.index === S.who.channel); return S.who.node ? nameOf(S.who.node) : x ? '# ' + x.name : ''; };
+const mainName = c => { const x = c.channels.find(x => x.index === S.who.channel); return S.who.node ? nameOf(S.who.node) : x ? '# ' + x.name : S.who.channel === GONE ? t('c_old') : ''; };
 const PAGE = {
   home: c => ['home', about(c), h('div', { class: 'card' }, stats(c)), world.el, h('div', { class: 'card col' }, h('h3', {}, h('span', {}, mainName(c)), h('span', { class: 'newn' }, newWord())), conversation(30), sayBox())],
   map: () => ['', world.el],
@@ -180,8 +182,8 @@ async function shareChannel(x) {
 function talks() {
   const c = C(), one = (w, av, name, small) => h('button', { class: 'n' + (S.who.node === w.node && (w.node || S.who.channel === w.channel) ? ' on' : ''), onclick: () => open(w.channel, w.node) }, av, h('div', {}, h('b', {}, name), h('small', {}, small)), fresh(w) > 0 && h('span', { class: 'badge' }, fresh(w)));
   const spoke = new Set(S.talk.filter(n => n.to !== EVERYONE).map(n => n.mine ? n.to : n.from)); if (S.who.node) spoke.add(S.who.node);
-  const people = [...c.nodes].sort((a, b) => spoke.has(b.num) - spoke.has(a.num)); // the rest stays in the order they were heard
-  return h('div', { class: 'card scroll talks' }, h('h3', {}, t('channels')), c.channels.map(x => one({ channel: x.index, node: 0 }, h('div', { class: 'av', style: `background:${x.lock === 'own' ? '#22935a' : '#5c6b80'}` }, '#'), x.name, t({ own: 'own', public: 'pub', open: 'open' }[x.lock]))), h('h3', {}, t('people')), people.map(n => one({ channel: 0, node: n.num }, face(n), n.name || n.id, [hops(n), ago(n.heard)].filter(Boolean).join(' · '))));
+  const old = S.talk.some(n => n.to === EVERYONE && n.channel === GONE), people = [...c.nodes].sort((a, b) => spoke.has(b.num) - spoke.has(a.num)); // the rest stays in the order they were heard
+  return h('div', { class: 'card scroll talks' }, h('h3', {}, t('channels')), c.channels.map(x => one({ channel: x.index, node: 0 }, h('div', { class: 'av', style: `background:${x.lock === 'own' ? '#22935a' : '#5c6b80'}` }, '#'), x.name, t({ own: 'own', public: 'pub', open: 'open' }[x.lock]))), old && one({ channel: GONE, node: 0 }, h('div', { class: 'av', style: 'background:#5c6b80' }, '#'), t('c_old'), t('c_old_x')), h('h3', {}, t('people')), people.map(n => one({ channel: 0, node: n.num }, face(n), n.name || n.id, [hops(n), ago(n.heard)].filter(Boolean).join(' · '))));
 }
 
 // ---- settings of the card
@@ -322,21 +324,26 @@ async function program() {
   }, true);
 }
 
+/** What the card tells is drawn when no button is held down: a part that is drawn anew under it would swallow the press. */
+let held = false; const later = new Map();
+const calm = (k, f) => { if (!held) f(); else if (!later.has(k)) later.set(k, f); };
+const freed = () => setTimeout(() => { held = false; const l = [...later.values()]; later.clear(); for (const f of l) f(); });
+addEventListener('pointerdown', () => { held = true; }, true); for (const e of ['pointerup', 'pointercancel', 'blur']) addEventListener(e, freed, true);
 let told = 0; // counts what the card told, so that an older answer never covers it
-await listen('card', ({ payload }) => { told++; const was = S.link.card?.complete; S.link = payload; if (!payload.card) { S.wish = {}; S.who = { channel: 0, node: 0 }; } refresh(was); });
-await listen('devices', ({ payload }) => { const n = S.devices.length; S.devices = payload; if (n !== payload.length && adding()) draw(); else drawSide(); });
-await listen('ports', async ({ payload }) => { S.ports = payload; if (adding() && !document.querySelector('dialog') && document.activeElement?.tagName !== 'INPUT') { await loadKnown(); draw(); } });
+await listen('card', ({ payload }) => { told++; const was = S.link.card?.complete; S.link = payload; if (!payload.card) { S.wish = {}; S.who = { channel: 0, node: 0 }; } calm('card', () => refresh(was)); });
+await listen('devices', ({ payload }) => { const n = S.devices.length; S.devices = payload; calm('devices', () => { if (n !== S.devices.length && adding()) draw(); else drawSide(); }); });
+await listen('ports', async ({ payload }) => { S.ports = payload; calm('ports', async () => { if (adding() && !document.querySelector('dialog') && document.activeElement?.tagName !== 'INPUT') { await loadKnown(); draw(); } }); });
 await listen('picked', () => picked().catch(problem));
-await listen('talk', ({ payload }) => { S.talk = payload; drawSide(); if (C()) drawTalk(); });
-await listen('asks', ({ payload }) => { S.asks = payload; if (C()) { drawBar(); drawAsks(); } });
+await listen('talk', ({ payload }) => { S.talk = payload; calm('talk', () => { drawSide(); if (C()) drawTalk(); }); });
+await listen('asks', ({ payload }) => { S.asks = payload; calm('asks', () => { if (C()) { drawBar(); drawAsks(); } }); });
 await listen('places', () => loadPlaces().catch(problem)); await listen('range', () => loadPlaces().catch(problem));
 await listen('fresh', () => { if (!document.hasFocus()) me.requestUserAttention(2).catch(() => {}); });
 await listen('written', ({ payload: p }) => { if (p.ok) note('ok', t('written'), t('written_x')); else note('bad', t('not_written'), why(p.why)); draw(); });
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => look(S.set, boot.windows_language));
 addEventListener('focus', markSeen);
 addEventListener('contextmenu', e => { if (!e.target.closest('input')) e.preventDefault(); });
-setInterval(() => { if (C()) { drawBar(); if (S.set.keep_track || S.places.range) loadPlaces().catch(console.error); if (S.page === 'history' && !document.querySelector('.tip:not([hidden])') && document.activeElement?.tagName !== 'SELECT') { const b = document.querySelector('.hists,#page>.page'); if (b) drawHistory(b).catch(console.error); } } }, 20000);
-setInterval(() => { const a = lastPing(); if (a && !a.done && S.page === 'nodes') drawAsks(); }, 1000);
+setInterval(() => { if (C()) { calm('bar', drawBar); if (S.set.keep_track || S.places.range) loadPlaces().catch(console.error); if (S.page === 'history' && !document.querySelector('.tip:not([hidden])') && document.activeElement?.tagName !== 'SELECT') { const b = document.querySelector('.hists,#page>.page'); if (b) drawHistory(b).catch(console.error); } } }, 20000);
+setInterval(() => { const a = lastPing(); if (a && !a.done && S.page === 'nodes') calm('asks', drawAsks); }, 1000);
 await invoke('set_look', { theme: S.set.theme, glass: S.set.glass }).catch(console.error);
 // Nothing that came while the window was made ready is missed.
 for (let n = -1; n !== told;) { n = told; const l = await invoke('card'), m = await invoke('talk_all'); if (n === told) { S.link = l; S.talk = m; } }
