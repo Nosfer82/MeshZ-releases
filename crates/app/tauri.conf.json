@@ -1,6 +1,6 @@
 {
   "productName": "MeshZ",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "identifier": "app.meshz",
   "build": { "frontendDist": "ui" },
   "app": {
